@@ -1,0 +1,747 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AC-IntegraL Particle Universe</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #000005;
+    overflow: hidden;
+    font-family: 'Courier New', monospace;
+    touch-action: none;
+  }
+  canvas { display: block; }
+  /* Bloom overlay — amplifies bright spots via CSS mix */
+  #bloom-overlay {
+    position: fixed; inset: 0;
+    pointer-events: none;
+    z-index: 1;
+    /* Soft screen blend to fake bloom */
+    mix-blend-mode: screen;
+    background: radial-gradient(ellipse 55% 55% at 50% 50%,
+      rgba(80,30,160,0.18) 0%,
+      rgba(20,5,60,0.08) 60%,
+      transparent 100%);
+  }
+  #video { display: none; }
+
+  #ui {
+    position: fixed;
+    top: 20px;
+    right: 20px;
+    background: rgba(3, 0, 15, 0.78);
+    border: 1px solid rgba(200, 140, 255, 0.4);
+    border-radius: 14px;
+    padding: 18px 22px;
+    backdrop-filter: blur(18px);
+    color: #e9d5ff;
+    min-width: 220px;
+    z-index: 10;
+    box-shadow:
+      0 0 60px rgba(160, 60, 255, 0.25),
+      0 0 120px rgba(100, 20, 200, 0.12),
+      inset 0 0 30px rgba(120,40,255,0.08);
+  }
+  #ui h3 {
+    font-size: 11px;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    color: #d946ef;
+    margin-bottom: 16px;
+    border-bottom: 1px solid rgba(200,80,255,0.25);
+    padding-bottom: 10px;
+    text-shadow: 0 0 10px rgba(217,70,239,0.8);
+  }
+  .control-row { display:flex; flex-direction:column; gap:6px; margin-bottom:14px; }
+  .control-row label { font-size:10px; letter-spacing:2px; color:#c084fc; text-transform:uppercase; }
+  .slider-wrap { display:flex; align-items:center; gap:10px; }
+  input[type=range] {
+    -webkit-appearance:none; width:100%; height:3px;
+    background:rgba(200,80,255,0.25); border-radius:2px; outline:none;
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance:none; width:14px; height:14px; border-radius:50%;
+    background:radial-gradient(circle, #f0abfc 0%, #a855f7 100%);
+    cursor:pointer;
+    box-shadow: 0 0 12px rgba(240,100,255,1), 0 0 24px rgba(180,50,255,0.7);
+  }
+  .val { font-size:11px; color:#e879f9; min-width:30px; text-align:right; text-shadow:0 0 8px rgba(232,121,249,0.8); }
+
+  #status {
+    position:fixed; bottom:24px; left:50%; transform:translateX(-50%);
+    background:rgba(3,0,15,0.82);
+    border:1px solid rgba(200,80,255,0.32);
+    border-radius:8px; padding:8px 28px;
+    color:#c084fc; font-size:11px; letter-spacing:2px;
+    text-align:center; backdrop-filter:blur(12px); z-index:10;
+    pointer-events:none; white-space:nowrap;
+    text-shadow: 0 0 12px rgba(192,132,252,0.9);
+    box-shadow: 0 0 30px rgba(160,50,255,0.2);
+  }
+
+  #cam-btn {
+    width:100%; padding:9px;
+    background:rgba(160,40,255,0.15);
+    border:1px solid rgba(200,80,255,0.5);
+    border-radius:7px; color:#e879f9; font-size:10px;
+    letter-spacing:2px; cursor:pointer; transition:all 0.2s; text-transform:uppercase;
+    text-shadow: 0 0 8px rgba(232,121,249,0.6);
+  }
+  #cam-btn:hover {
+    background:rgba(160,40,255,0.3);
+    box-shadow:0 0 20px rgba(200,80,255,0.5);
+  }
+  .hint { font-size:9px; letter-spacing:1px; color:rgba(180,120,240,0.6); line-height:1.7; margin-top:10px; }
+</style>
+</head>
+<body>
+<div id="bloom-overlay"></div>
+<video id="video" playsinline></video>
+<canvas id="c"></canvas>
+
+<div id="ui">
+  <h3>✦ AC-IntegraL</h3>
+  <div class="control-row">
+    <label>拡散強度</label>
+    <div class="slider-wrap">
+      <input type="range" id="spread" min="1" max="10" step="0.1" value="4">
+      <span class="val" id="spread-val">4.0</span>
+    </div>
+  </div>
+  <div class="control-row">
+    <label>パーティクル数</label>
+    <div class="slider-wrap">
+      <input type="range" id="pcount" min="2000" max="15000" step="500" value="10000">
+      <span class="val" id="pcount-val">10000</span>
+    </div>
+  </div>
+  <div class="control-row">
+    <label>回転速度</label>
+    <div class="slider-wrap">
+      <input type="range" id="rotspeed" min="0" max="5" step="0.1" value="1">
+      <span class="val" id="rotspeed-val">1.0</span>
+    </div>
+  </div>
+  <button id="cam-btn">📷 カメラ起動</button>
+  <div class="hint">
+    ✋ 手を開く → 拡散<br>
+    ✊ 握り拳 → AC-IntegraL<br>
+    ✌️ ピース → Deploy the Future<br>
+    &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; → URL接続
+  </div>
+</div>
+
+<div id="status">✦ パーティクルシステム起動中 ✦</div>
+
+<script type="importmap">
+{ "imports": { "three": "https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.module.js" } }
+</script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+<script type="module">
+import * as THREE from 'three';
+
+// =============================================
+// CONFIG
+// =============================================
+let PARTICLE_COUNT = 10000;
+let SPREAD_STRENGTH = 4.0;
+let ROT_SPEED = 1.0;
+
+// =============================================
+// STATE
+// =============================================
+let gestureState = 'idle';
+let handPos = null;
+let touchPos = null;
+let pointerActive = false;
+let handsReady = false;
+let peaceUrlSent = false;
+
+// =============================================
+// RENDERER
+// =============================================
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.setClearColor(0x000005, 1);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 1000);
+camera.position.z = 4.5;
+
+// =============================================
+// STARFIELD BACKGROUND
+// =============================================
+function createStarfield(count) {
+  const geo = new THREE.BufferGeometry();
+  const pos = new Float32Array(count * 3);
+  const col = new Float32Array(count * 3);
+  const starPalette = [
+    [1.0, 0.95, 0.8],  // warm white
+    [0.7, 0.85, 1.0],  // blue-white
+    [1.0, 0.7,  0.4],  // orange star
+    [0.9, 0.5,  1.0],  // purple
+    [0.4, 1.0,  0.9],  // teal
+  ];
+  for (let i = 0; i < count; i++) {
+    // Distribute on a large sphere shell
+    const phi = Math.acos(2 * Math.random() - 1);
+    const theta = Math.random() * Math.PI * 2;
+    const r = 25 + Math.random() * 15;
+    pos[i*3]   = r * Math.sin(phi) * Math.cos(theta);
+    pos[i*3+1] = r * Math.sin(phi) * Math.sin(theta);
+    pos[i*3+2] = r * Math.cos(phi);
+    const c = starPalette[Math.floor(Math.random() * starPalette.length)];
+    const bright = 0.3 + Math.random() * 0.7;
+    col[i*3]=c[0]*bright; col[i*3+1]=c[1]*bright; col[i*3+2]=c[2]*bright;
+  }
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('color',    new THREE.BufferAttribute(col, 3));
+
+  // Simple dot sprite for stars
+  const starTex = makeGlowSprite(32, 0.25, false);
+  const mat = new THREE.PointsMaterial({
+    size: 0.08, vertexColors: true,
+    transparent: true, opacity: 0.9,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false, map: starTex, sizeAttenuation: true,
+  });
+  return new THREE.Points(geo, mat);
+}
+
+// =============================================
+// SPRITE TEXTURES
+// =============================================
+// makeGlowSprite: size, crossLength (0=no cross), hasDiag
+function makeGlowSprite(size, crossLen, hasDiag) {
+  const s = size, half = s / 2;
+  const cv = document.createElement('canvas'); cv.width = s; cv.height = s;
+  const ctx = cv.getContext('2d');
+
+  // --- Multi-layer glow for intense bloom feel ---
+  // Outer halo
+  const g1 = ctx.createRadialGradient(half,half,0, half,half,half);
+  g1.addColorStop(0,   'rgba(255,255,255,1.0)');
+  g1.addColorStop(0.05,'rgba(255,240,255,1.0)');
+  g1.addColorStop(0.18,'rgba(255,200,255,0.95)');
+  g1.addColorStop(0.40,'rgba(200,150,255,0.55)');
+  g1.addColorStop(0.65,'rgba(140,80,255,0.20)');
+  g1.addColorStop(0.85,'rgba(80,30,180,0.06)');
+  g1.addColorStop(1.0, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g1;
+  ctx.fillRect(0,0,s,s);
+
+  // Inner super-bright core
+  const g2 = ctx.createRadialGradient(half,half,0, half,half,half*0.22);
+  g2.addColorStop(0,   'rgba(255,255,255,1.0)');
+  g2.addColorStop(0.5, 'rgba(255,255,255,0.9)');
+  g2.addColorStop(1.0, 'rgba(255,200,255,0)');
+  ctx.fillStyle = g2;
+  ctx.fillRect(0,0,s,s);
+
+  if (crossLen > 0) {
+    const armLen = half * crossLen;
+    // Long diffraction spikes — 4-point star
+    for (let angle = 0; angle < Math.PI; angle += Math.PI/2) {
+      const gSpike = ctx.createLinearGradient(
+        half + Math.cos(angle)*armLen*0.1, half + Math.sin(angle)*armLen*0.1,
+        half + Math.cos(angle)*armLen,     half + Math.sin(angle)*armLen
+      );
+      gSpike.addColorStop(0,   'rgba(255,255,255,0.92)');
+      gSpike.addColorStop(0.3, 'rgba(220,180,255,0.55)');
+      gSpike.addColorStop(0.7, 'rgba(160,80,255,0.18)');
+      gSpike.addColorStop(1.0, 'rgba(0,0,0,0)');
+      ctx.strokeStyle = gSpike;
+      ctx.lineWidth = s * 0.042;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(half - Math.cos(angle)*armLen*0.08, half - Math.sin(angle)*armLen*0.08);
+      ctx.lineTo(half + Math.cos(angle)*armLen,      half + Math.sin(angle)*armLen);
+      ctx.stroke();
+    }
+    if (hasDiag) {
+      // 45° thinner spikes
+      for (let angle = Math.PI/4; angle < Math.PI*1.25; angle += Math.PI/2) {
+        const armD = armLen * 0.6;
+        ctx.strokeStyle = `rgba(200,150,255,0.35)`;
+        ctx.lineWidth = s * 0.022;
+        ctx.beginPath();
+        ctx.moveTo(half, half);
+        ctx.lineTo(half + Math.cos(angle)*armD, half + Math.sin(angle)*armD);
+        ctx.stroke();
+      }
+    }
+  }
+  return new THREE.CanvasTexture(cv);
+}
+
+// Large main particle sprite — very bright glow + 8-point star
+const mainSprite   = makeGlowSprite(128, 0.88, true);
+// Medium sprite for a "halo" layer
+const haloSprite   = makeGlowSprite(128, 0.0, false);
+
+// =============================================
+// SATURN POSITIONS
+// =============================================
+function genSaturnPositions(n) {
+  const pos = new Float32Array(n * 3);
+  const sphereN = Math.floor(n * 0.62);
+  const ringN = n - sphereN;
+
+  for (let i = 0; i < sphereN; i++) {
+    const phi = Math.acos(1 - 2*(i+0.5)/sphereN);
+    const theta = Math.PI*(1+Math.sqrt(5))*i;
+    const rx = 1.1+(Math.random()-0.5)*0.1;
+    const ry = 0.88+(Math.random()-0.5)*0.08;
+    const rz = 1.1+(Math.random()-0.5)*0.1;
+    pos[i*3]  = rx*Math.sin(phi)*Math.cos(theta);
+    pos[i*3+1]= ry*Math.cos(phi);
+    pos[i*3+2]= rz*Math.sin(phi)*Math.sin(theta);
+  }
+
+  const tilt = 27*Math.PI/180;
+  const bands = [
+    {rMin:1.48,rMax:1.72,w:0.38},
+    {rMin:1.82,rMax:2.08,w:0.34},
+    {rMin:2.18,rMax:2.50,w:0.28},
+  ];
+  const totalW = bands.reduce((s,b)=>s+b.w,0);
+  for (let i=0; i<ringN; i++) {
+    const idx=sphereN+i;
+    let rng=Math.random()*totalW; let band=bands[0];
+    for(const b of bands){if(rng<b.w){band=b;break;}rng-=b.w;}
+    const r=band.rMin+Math.random()*(band.rMax-band.rMin);
+    const angle=Math.random()*Math.PI*2;
+    const thick=(Math.random()-0.5)*0.055;
+    const rx=r*Math.cos(angle), rz=r*Math.sin(angle);
+    pos[idx*3]  = rx*Math.cos(tilt)-thick*Math.sin(tilt);
+    pos[idx*3+1]= rx*Math.sin(tilt)+thick*Math.cos(tilt);
+    pos[idx*3+2]= rz;
+  }
+  return pos;
+}
+
+// =============================================
+// TEXT POSITIONS
+// =============================================
+function genTextPositions(n, lines) {
+  const cw=720, ch=lines.length===1?130:200;
+  const cv=document.createElement('canvas'); cv.width=cw; cv.height=ch;
+  const ctx=cv.getContext('2d');
+  ctx.fillStyle='#000'; ctx.fillRect(0,0,cw,ch);
+  ctx.fillStyle='#fff'; ctx.textAlign='center'; ctx.textBaseline='middle';
+  if(lines.length===1){
+    ctx.font='bold 70px Arial Black, Arial';
+    ctx.fillText(lines[0],cw/2,ch/2);
+  } else {
+    ctx.font='bold 60px Arial Black, Arial'; ctx.fillText(lines[0],cw/2,ch*0.28);
+    ctx.font='bold 54px Arial Black, Arial'; ctx.fillText(lines[1],cw/2,ch*0.72);
+  }
+  const imgData=ctx.getImageData(0,0,cw,ch).data;
+  const cands=[];
+  for(let y=0;y<ch;y++) for(let x=0;x<cw;x++)
+    if(imgData[(y*cw+x)*4]>100) cands.push({x,y});
+  const pos=new Float32Array(n*3);
+  for(let i=0;i<n;i++){
+    if(!cands.length){pos[i*3]=(Math.random()-0.5)*5;pos[i*3+1]=(Math.random()-0.5)*1.5;pos[i*3+2]=0;continue;}
+    const c=cands[Math.floor(Math.random()*cands.length)];
+    pos[i*3]  =(c.x/cw-0.5)*5.8;
+    pos[i*3+1]=-(c.y/ch-0.5)*(lines.length===1?1.4:2.0);
+    pos[i*3+2]=(Math.random()-0.5)*0.06;
+  }
+  return pos;
+}
+
+// =============================================
+// INIT BUFFERS
+// =============================================
+let saturnPos = genSaturnPositions(PARTICLE_COUNT);
+let fistPos   = genTextPositions(PARTICLE_COUNT, ['AC-IntegraL']);
+let peacePos  = genTextPositions(PARTICLE_COUNT, ['Deploy','the Future']);
+
+const sphereN0 = Math.floor(PARTICLE_COUNT*0.62);
+const hueOff   = new Float32Array(PARTICLE_COUNT);
+const isRing   = new Uint8Array(PARTICLE_COUNT);
+const flashPh  = new Float32Array(PARTICLE_COUNT); // individual flash phase
+for(let i=0;i<PARTICLE_COUNT;i++){
+  hueOff[i]=Math.random()*Math.PI*2;
+  isRing[i]=i>=sphereN0?1:0;
+  flashPh[i]=Math.random()*100;
+}
+
+const posArr = new Float32Array(PARTICLE_COUNT*3);
+const velArr = new Float32Array(PARTICLE_COUNT*3);
+const colArr = new Float32Array(PARTICLE_COUNT*3);
+
+for(let i=0;i<PARTICLE_COUNT;i++){
+  posArr[i*3]=saturnPos[i*3]; posArr[i*3+1]=saturnPos[i*3+1]; posArr[i*3+2]=saturnPos[i*3+2];
+}
+
+// ---- MAIN PARTICLE LAYER ----
+const geo1 = new THREE.BufferGeometry();
+geo1.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+geo1.setAttribute('color',    new THREE.BufferAttribute(colArr, 3));
+
+const mat1 = new THREE.PointsMaterial({
+  size: 0.10, vertexColors: true,
+  transparent: true, opacity: 1.0,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false, map: mainSprite, sizeAttenuation: true,
+});
+const pts1 = new THREE.Points(geo1, mat1);
+scene.add(pts1);
+
+// ---- HALO LAYER (same positions, bigger, semi-transparent) ----
+const geo2 = new THREE.BufferGeometry();
+// Share the same position buffer for efficiency
+const posArr2 = posArr; // same reference
+geo2.setAttribute('position', new THREE.BufferAttribute(posArr2, 3));
+const colArr2 = new Float32Array(PARTICLE_COUNT*3); // slightly different color
+geo2.setAttribute('color', new THREE.BufferAttribute(colArr2, 3));
+
+const mat2 = new THREE.PointsMaterial({
+  size: 0.32, vertexColors: true,
+  transparent: true, opacity: 0.22,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false, map: haloSprite, sizeAttenuation: true,
+});
+const pts2 = new THREE.Points(geo2, mat2);
+scene.add(pts2);
+
+// Group both layers
+const group = new THREE.Group();
+scene.add(group);
+group.add(pts1);
+group.add(pts2);
+scene.remove(pts1); scene.remove(pts2);
+
+// ---- STARFIELD ----
+const stars = createStarfield(2000);
+scene.add(stars);
+
+// =============================================
+// REBUILD
+// =============================================
+function rebuildParticles() {
+  saturnPos = genSaturnPositions(PARTICLE_COUNT);
+  fistPos   = genTextPositions(PARTICLE_COUNT, ['AC-IntegraL']);
+  peacePos  = genTextPositions(PARTICLE_COUNT, ['Deploy','the Future']);
+  const sn = Math.floor(PARTICLE_COUNT*0.62);
+  for(let i=0;i<PARTICLE_COUNT;i++){
+    posArr[i*3]=saturnPos[i*3]; posArr[i*3+1]=saturnPos[i*3+1]; posArr[i*3+2]=saturnPos[i*3+2];
+    velArr[i*3]=0; velArr[i*3+1]=0; velArr[i*3+2]=0;
+    hueOff[i]=Math.random()*Math.PI*2; flashPh[i]=Math.random()*100;
+    isRing[i]=i>=sn?1:0;
+  }
+  geo1.attributes.position.needsUpdate=true;
+  geo1.attributes.color.needsUpdate=true;
+  geo2.attributes.position.needsUpdate=true;
+  geo2.attributes.color.needsUpdate=true;
+}
+
+// =============================================
+// UI
+// =============================================
+document.getElementById('spread').addEventListener('input', e=>{
+  SPREAD_STRENGTH=parseFloat(e.target.value);
+  document.getElementById('spread-val').textContent=SPREAD_STRENGTH.toFixed(1);
+});
+document.getElementById('pcount').addEventListener('input', e=>{
+  PARTICLE_COUNT=parseInt(e.target.value);
+  document.getElementById('pcount-val').textContent=PARTICLE_COUNT;
+  rebuildParticles();
+});
+document.getElementById('rotspeed').addEventListener('input', e=>{
+  ROT_SPEED=parseFloat(e.target.value);
+  document.getElementById('rotspeed-val').textContent=ROT_SPEED.toFixed(1);
+});
+
+// =============================================
+// STATUS
+// =============================================
+const statusEl = document.getElementById('status');
+const setStatus = msg => { statusEl.textContent = msg; };
+
+// =============================================
+// GESTURE
+// =============================================
+function detectGesture(lm) {
+  const ext=(tip,pip)=>lm[tip].y<lm[pip].y;
+  const iUp=ext(8,6),mUp=ext(12,10),rUp=ext(16,14),pUp=ext(20,18);
+  if(iUp&&mUp&&!rUp&&!pUp) return 'peace';
+  if(!iUp&&!mUp&&!rUp&&!pUp) return 'fist';
+  if([iUp,mUp,rUp,pUp].filter(Boolean).length>=3) return 'open';
+  return 'idle';
+}
+
+// =============================================
+// MEDIAPIPE
+// =============================================
+document.getElementById('cam-btn').addEventListener('click', async ()=>{
+  if(handsReady) return;
+  setStatus('カメラ初期化中...');
+  try {
+    const mpHands = new Hands({locateFile:f=>`https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}`});
+    mpHands.setOptions({maxNumHands:1,modelComplexity:1,minDetectionConfidence:0.7,minTrackingConfidence:0.5});
+    mpHands.onResults(results=>{
+      if(results.multiHandLandmarks?.length>0){
+        const lm=results.multiHandLandmarks[0];
+        handPos={x:1-lm[0].x,y:lm[0].y};
+        const g=detectGesture(lm);
+        gestureState=g;
+        if(g==='peace'){
+          setStatus('✌️ ✦ Deploy the Future ✦ URL接続中...');
+          if(!peaceUrlSent){
+            peaceUrlSent=true;
+            setTimeout(()=>{window.open('https://ac-integral.dora.run/','_blank');setTimeout(()=>peaceUrlSent=false,3000);},1000);
+          }
+        } else if(g==='fist'){
+          setStatus('✊ ✦ AC-IntegraL ✦'); peaceUrlSent=false;
+        } else if(g==='open'){
+          setStatus('✋ ✦ 拡散中 ✦'); peaceUrlSent=false;
+        } else {
+          setStatus('✦ 手を検出中...'); peaceUrlSent=false;
+        }
+      } else {
+        handPos=null; gestureState='idle';
+        setStatus('✦ 手をかざしてください ✦');
+      }
+    });
+    const video=document.getElementById('video');
+    const mpCam=new Camera(video,{onFrame:async()=>{await mpHands.send({image:video});},width:640,height:480});
+    await mpCam.start();
+    handsReady=true;
+    setStatus('✦ 手をかざしてください ✦');
+    document.getElementById('cam-btn').textContent='📷 カメラ起動中';
+  } catch(e){ setStatus('カメラエラー: '+e.message); }
+});
+
+// =============================================
+// TOUCH
+// =============================================
+canvas.addEventListener('pointerdown',e=>{
+  pointerActive=true;
+  touchPos={x:e.clientX/innerWidth,y:e.clientY/innerHeight};
+  if(!handsReady){gestureState='open';setStatus('✦ タッチ: 拡散中 ✦');}
+});
+canvas.addEventListener('pointermove',e=>{
+  if(!pointerActive)return;
+  touchPos={x:e.clientX/innerWidth,y:e.clientY/innerHeight};
+});
+canvas.addEventListener('pointerup',()=>{
+  pointerActive=false; touchPos=null;
+  if(!handsReady){gestureState='idle';setStatus('✦ パーティクルシステム稼働中 ✦');}
+});
+
+// =============================================
+// COLOR UTILITIES
+// =============================================
+function hslToRgb(h,s,l){
+  const hue2rgb=(p,q,t)=>{
+    if(t<0)t+=1;if(t>1)t-=1;
+    if(t<1/6)return p+(q-p)*6*t;
+    if(t<1/2)return q;
+    if(t<2/3)return p+(q-p)*(2/3-t)*6;
+    return p;
+  };
+  if(s===0)return[l,l,l];
+  const q=l<0.5?l*(1+s):l+s-l*s, p=2*l-q;
+  return[hue2rgb(p,q,h+1/3),hue2rgb(p,q,h),hue2rgb(p,q,h-1/3)];
+}
+function lerp(a,b,t){return a+(b-a)*t;}
+function clamp(v,lo,hi){return Math.max(lo,Math.min(hi,v));}
+
+// =============================================
+// ANIMATION
+// =============================================
+const clock = new THREE.Clock();
+let fistTimer=0, peaceTimer=0, autoRotY=0, globalTime=0;
+
+// We'll twinkle by modulating the main sprite size per frame
+// using a secondary size array (PointsMaterial doesn't support per-point size natively in r128 without shader)
+// Instead we'll push SIZE via pulsating the material opacity + color brightness
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  globalTime += dt;
+
+  let iPos = null;
+  if(handsReady && handPos) iPos=handPos;
+  else if(pointerActive && touchPos) iPos=touchPos;
+
+  let worldX=0, worldY=0;
+  if(iPos){ worldX=(iPos.x-0.5)*7; worldY=-(iPos.y-0.5)*5; }
+
+  const isInteracting=(handsReady&&gestureState!=='idle')||pointerActive;
+
+  if(gestureState==='fist') fistTimer=Math.min(fistTimer+dt*1.4,1.5);
+  else fistTimer=Math.max(fistTimer-dt*3,0);
+  if(gestureState==='peace') peaceTimer=Math.min(peaceTimer+dt*1.4,1.5);
+  else peaceTimer=Math.max(peaceTimer-dt*3,0);
+
+  const fB=Math.min(fistTimer/0.6,1);
+  const pB=Math.min(peaceTimer/0.6,1);
+  const sB=Math.max(0,1-fB-pB);
+
+  const pA = geo1.attributes.position.array;
+  const cA = geo1.attributes.color.array;
+  const cA2= geo2.attributes.color.array;
+
+  // Global shimmer pulse — makes the whole thing breathe
+  const globalPulse = 0.5 + 0.5*Math.sin(globalTime*1.8);
+  // Occasional global flash
+  const flashEvent = Math.sin(globalTime*0.33)*Math.sin(globalTime*0.77);
+  const globalFlash = flashEvent > 0.92 ? (flashEvent - 0.92)*12.5 : 0;
+
+  for(let i=0;i<PARTICLE_COUNT;i++){
+    const ix=i*3,iy=i*3+1,iz=i*3+2;
+
+    // Target
+    const tx=saturnPos[ix]*sB+fistPos[ix]*fB+peacePos[ix]*pB;
+    const ty=saturnPos[iy]*sB+fistPos[iy]*fB+peacePos[iy]*pB;
+    const tz=saturnPos[iz]*sB+fistPos[iz]*fB+peacePos[iz]*pB;
+
+    let px=pA[ix],py=pA[iy],pz=pA[iz];
+    let vx=velArr[ix],vy=velArr[iy],vz=velArr[iz];
+
+    const stiff=isInteracting?2.0:5.5;
+    const damp=isInteracting?0.87:0.80;
+
+    vx+=(tx-px)*stiff*dt;
+    vy+=(ty-py)*stiff*dt;
+    vz+=(tz-pz)*stiff*dt;
+
+    // Repulsion
+    if((gestureState==='open'||(pointerActive&&!handsReady))&&iPos){
+      const dx=px-worldX,dy=py-worldY;
+      const dist=Math.sqrt(dx*dx+dy*dy+0.01);
+      const force=SPREAD_STRENGTH*Math.exp(-dist*1.0)/dist;
+      vx+=dx*force*dt; vy+=dy*force*dt;
+      vz+=(Math.random()-0.5)*force*0.7*dt;
+    }
+
+    // Shimmer micro-turbulence
+    const shim=0.0022+(fB+pB)*0.001;
+    vx+=(Math.random()-0.5)*shim;
+    vy+=(Math.random()-0.5)*shim;
+    vz+=(Math.random()-0.5)*shim*0.4;
+
+    vx*=damp; vy*=damp; vz*=damp;
+    px+=vx; py+=vy; pz+=vz;
+
+    pA[ix]=px; pA[iy]=py; pA[iz]=pz;
+    velArr[ix]=vx; velArr[iy]=vy; velArr[iz]=vz;
+
+    // =============================================
+    // BLAZING ILLUMINATION COLOR
+    // =============================================
+    const speed=Math.sqrt(vx*vx+vy*vy+vz*vz);
+
+    // Each particle: fast individual hue cycle + unique flash timing
+    const ringFactor = isRing[i] ? 1.6 : 1.0;
+    const hueCycleSpeed = (0.55 + Math.sin(hueOff[i])*0.25) * ringFactor;
+    const hue = ((globalTime * hueCycleSpeed + hueOff[i]) % (Math.PI*2)) / (Math.PI*2);
+
+    // Multi-frequency pulse stacked = irregular twinkling like real lights
+    const f1 = Math.sin(globalTime*5.5 + flashPh[i]*2.1);
+    const f2 = Math.sin(globalTime*3.2 + flashPh[i]*1.3);
+    const f3 = Math.sin(globalTime*8.1 + flashPh[i]*0.7);
+    // Combine: mostly on, occasional full bright flash, occasional dim
+    const rawPulse = f1*0.35 + f2*0.40 + f3*0.25;
+    // Map [-1,1] → brightness envelope: keep mostly bright with sparks
+    const pulsed = 0.68 + rawPulse * 0.32;
+
+    // Speed energy boost
+    const speedBoost = Math.min(speed * 18, 0.55);
+
+    // Saturation always MAXED
+    const sat = 1.0;
+    // Lightness: bright base, pulse, speed boost, global pulse, global flash
+    let light = clamp(pulsed * 0.72 + speedBoost + globalPulse*0.08 + globalFlash*0.3, 0.0, 1.0);
+
+    // Ring particles: extra bright
+    if(isRing[i]) light = clamp(light * 1.25, 0, 1.0);
+
+    let [r,g,b] = hslToRgb(hue, sat, light);
+
+    // Gesture color temperature override
+    if(fB>0.01){
+      // Gold-white incandescent: like hot filament
+      r=lerp(r, 1.0,  fB*0.7);
+      g=lerp(g, 0.88, fB*0.5);
+      b=lerp(b, 0.15, fB*0.7);
+    }
+    if(pB>0.01){
+      // Electric plasma: cyan-white-violet
+      r=lerp(r, 0.45, pB*0.55);
+      g=lerp(g, 0.90, pB*0.50);
+      b=lerp(b, 1.0,  pB*0.70);
+    }
+
+    // Random super-flash on individual particles (shooting star effect)
+    const sparkChance = (globalTime * 97.3 + flashPh[i]*13.7) % 1.0;
+    if(sparkChance > 0.992) {
+      r=1; g=1; b=1; // white flash
+    }
+
+    cA[ix]=r; cA[iy]=g; cA[iz]=b;
+
+    // Halo layer: same hue but desaturated and dimmer
+    // Use complementary shift for iridescence
+    const hue2 = (hue + 0.12) % 1.0;
+    let [hr,hg,hb] = hslToRgb(hue2, 0.7, light * 0.9);
+    cA2[ix]=hr; cA2[iy]=hg; cA2[iz]=hb;
+  }
+
+  geo1.attributes.position.needsUpdate=true;
+  geo1.attributes.color.needsUpdate=true;
+  geo2.attributes.position.needsUpdate=true;
+  geo2.attributes.color.needsUpdate=true;
+
+  // Material-level pulse for whole-system breathing glow
+  mat1.opacity = clamp(0.88 + globalPulse*0.12 + globalFlash*0.15, 0, 1);
+  mat2.opacity = clamp(0.18 + globalPulse*0.10 + globalFlash*0.12, 0, 0.45);
+
+  // Rotation
+  const textBlend=Math.max(fB,pB);
+  if(textBlend<0.5){
+    autoRotY+=dt*0.10*ROT_SPEED;
+    group.rotation.y=lerp(group.rotation.y,autoRotY,0.04);
+    group.rotation.x=lerp(group.rotation.x,Math.sin(globalTime*0.12)*0.09,0.02);
+  } else {
+    group.rotation.y=lerp(group.rotation.y,0,dt*1.8);
+    group.rotation.x=lerp(group.rotation.x,0,dt*1.8);
+  }
+
+  // Slowly rotate starfield (parallax)
+  stars.rotation.y = globalTime * 0.004;
+  stars.rotation.x = Math.sin(globalTime*0.003)*0.05;
+
+  renderer.render(scene,camera);
+}
+
+// =============================================
+// RESIZE
+// =============================================
+window.addEventListener('resize',()=>{
+  camera.aspect=innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth,innerHeight);
+});
+
+// =============================================
+// START
+// =============================================
+setStatus('✦ パーティクルシステム稼働中 | カメラを起動してください ✦');
+animate();
+</script>
+</body>
+</html>
